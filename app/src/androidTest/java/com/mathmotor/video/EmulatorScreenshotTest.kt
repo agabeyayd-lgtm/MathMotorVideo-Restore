@@ -1,5 +1,6 @@
 package com.mathmotor.video
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.os.Environment
 import android.os.SystemClock
@@ -454,20 +455,41 @@ class EmulatorScreenshotTest {
             device.wait(Until.hasObject(By.textContains("Düzenle")), 8_000)
         )
 
-        // Back from the Pixel launcher overview returns to HOME, not to the app.
-        // Select the app's actual Recents task to verify Android resumes the editor.
+        // Verify the actual app task rather than relying on the launcher card's
+        // accessibility title. Pixel Launcher API 35 can expose the Recents task
+        // in its task model while omitting the card title from UiAutomator.
+        val activityManager = instrumentation.targetContext.getSystemService(ActivityManager::class.java)
+        val editorTask = activityManager.appTasks.firstOrNull()
+            ?: throw AssertionError("MathMotor Video did not register an Android app task")
+        val editorTaskId = editorTask.taskInfo.id
+        val homeComponent = device.executeShellCommand(
+            "cmd package resolve-activity --brief " +
+                "-a android.intent.action.MAIN -c android.intent.category.HOME"
+        ).lineSequence().map(String::trim).lastOrNull { it.contains("/") }
+            ?: throw AssertionError("Could not resolve Android's default HOME activity")
+        val homePackage = homeComponent.substringBefore("/")
         checkpoint("open-recents")
         device.pressRecentApps()
-        val recentsAppLabel = device.wait(
-            Until.findObject(By.text("MathMotor Video")),
-            5_000
-        ) ?: device.wait(
-            Until.findObject(By.descContains("MathMotor Video")),
-            5_000
-        ) ?: throw AssertionError("MathMotor Video task was not visible in Android Recents")
+        var recentsFocused = false
+        var latestWindowFocus = ""
+        for (attempt in 0 until 12) {
+            latestWindowFocus = device.executeShellCommand("dumpsys window")
+                .lineSequence()
+                .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+                .joinToString(" | ")
+            if (latestWindowFocus.contains(homePackage)) {
+                recentsFocused = true
+                break
+            }
+            SystemClock.sleep(250L)
+        }
         assertTrue(
-            "The MathMotor Video task label is not visible in Android Recents",
-            recentsAppLabel.visibleBounds.width() > 0 && recentsAppLabel.visibleBounds.height() > 0
+            "Android Recents did not bring the launcher to the foreground: $latestWindowFocus",
+            recentsFocused
+        )
+        assertTrue(
+            "The MathMotor Video task disappeared from Android's app task list",
+            activityManager.appTasks.any { it.taskInfo.id == editorTaskId }
         )
         // This test creates only one recent app task; tapping the card's live
         // preview (screen centre) reselects that exact editor task, not HOME.
