@@ -1549,16 +1549,23 @@ class VideoEditorActivity : Activity() {
             }
             var startDistance = 0.0
             var startSizeSp = 24
+            var startCenterX = 0f
+            var startCenterY = 0f
             handle.setOnTouchListener { _, event ->
                 val layer = selectedTextLayer() ?: return@setOnTouchListener false
-                val frameLocation = IntArray(2)
-                textSelectionFrame.getLocationOnScreen(frameLocation)
-                val centerX = frameLocation[0] + textSelectionFrame.width / 2f
-                val centerY = frameLocation[1] + textSelectionFrame.height / 2f
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        // Freeze the selection-frame center for the whole gesture.
+                        // updatePreviewTextOverlay() changes the frame bounds as text
+                        // scales; recalculating its center on MOVE causes a moving
+                        // reference point and makes corner dragging nonlinear.
+                        val frameLocation = IntArray(2)
+                        textSelectionFrame.getLocationOnScreen(frameLocation)
+                        startCenterX = frameLocation[0] + textSelectionFrame.width / 2f
+                        startCenterY = frameLocation[1] + textSelectionFrame.height / 2f
                         startDistance = kotlin.math.hypot(
-                            (event.rawX - centerX).toDouble(), (event.rawY - centerY).toDouble()
+                            (event.rawX - startCenterX).toDouble(),
+                            (event.rawY - startCenterY).toDouble()
                         ).coerceAtLeast(1.0)
                         startSizeSp = layer.sizeSp
                         beginTextHistoryEdit()
@@ -1568,7 +1575,8 @@ class VideoEditorActivity : Activity() {
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val currentDistance = kotlin.math.hypot(
-                            (event.rawX - centerX).toDouble(), (event.rawY - centerY).toDouble()
+                            (event.rawX - startCenterX).toDouble(),
+                            (event.rawY - startCenterY).toDouble()
                         )
                         layer.sizeSp = (startSizeSp * currentDistance / startDistance)
                             .toInt().coerceIn(12, 96)
