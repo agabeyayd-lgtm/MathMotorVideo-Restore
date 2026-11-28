@@ -1563,9 +1563,13 @@ class VideoEditorActivity : Activity() {
                         textSelectionFrame.getLocationOnScreen(frameLocation)
                         startCenterX = frameLocation[0] + textSelectionFrame.width / 2f
                         startCenterY = frameLocation[1] + textSelectionFrame.height / 2f
+                        val handleLocation = IntArray(2)
+                        handle.getLocationOnScreen(handleLocation)
+                        val pointerScreenX = handleLocation[0] + event.x
+                        val pointerScreenY = handleLocation[1] + event.y
                         startDistance = kotlin.math.hypot(
-                            (event.rawX - startCenterX).toDouble(),
-                            (event.rawY - startCenterY).toDouble()
+                            (pointerScreenX - startCenterX).toDouble(),
+                            (pointerScreenY - startCenterY).toDouble()
                         ).coerceAtLeast(1.0)
                         startSizeSp = layer.sizeSp
                         beginTextHistoryEdit()
@@ -1574,9 +1578,13 @@ class VideoEditorActivity : Activity() {
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        val handleLocation = IntArray(2)
+                        handle.getLocationOnScreen(handleLocation)
+                        val pointerScreenX = handleLocation[0] + event.x
+                        val pointerScreenY = handleLocation[1] + event.y
                         val currentDistance = kotlin.math.hypot(
-                            (event.rawX - startCenterX).toDouble(),
-                            (event.rawY - startCenterY).toDouble()
+                            (pointerScreenX - startCenterX).toDouble(),
+                            (pointerScreenY - startCenterY).toDouble()
                         )
                         layer.sizeSp = (startSizeSp * currentDistance / startDistance)
                             .toInt().coerceIn(12, 96)
