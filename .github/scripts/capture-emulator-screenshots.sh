@@ -2015,6 +2015,11 @@ dump_hierarchy editor-filter-panel-before-brightness.xml emulator-screenshots/ed
 # that panel (not the timeline) before querying the accessibility tree.
 timeout -k 2s 8s adb -s emulator-5554 shell input swipe 530 1740 530 1430 550
 sleep 1
+# The first scroll can leave the brightness SeekBar clipped by a few pixels
+# on the 1080x1920 API 35 viewport. Continue scrolling inside the same panel
+# until the slider is fully inside the visible bounds.
+timeout -k 2s 8s adb -s emulator-5554 shell input swipe 530 1740 530 1450 450
+sleep 1
 dump_hierarchy editor-filter-panel-scrolled-to-brightness.xml emulator-screenshots/editor-filter-panel-scrolled-to-brightness.xml || { collect_capture_diagnostics project-history-filter-scroll-hierarchy-missing; exit 97; }
 echo "Step 8b-FilterSlider: verify brightness gesture Undo/Redo restores actual slider progress"
 brightness_bounds="$(find_content_description_bounds emulator-screenshots/editor-filter-panel-scrolled-to-brightness.xml "Parlaklık filtresi" || true)"
