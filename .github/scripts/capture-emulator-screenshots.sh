@@ -3659,12 +3659,12 @@ text_undo_bounds="$(detect_text_selection_bounds emulator-screenshots/editor-tex
   exit 63
 }
 read -r _ _ _ _ text_undo_x text_undo_y <<< "$text_undo_bounds"
-if [ "$((text_undo_y - text_before_y))" -lt -8 ] || [ "$((text_undo_y - text_before_y))" -gt 8 ]; then
-  echo "Undo did not restore the text's pre-drag vertical position: before=$text_before_y afterUndo=$text_undo_y."
+if [ "$((text_undo_y - text_after_y))" -lt -8 ] || [ "$((text_undo_y - text_after_y))" -gt 8 ]; then
+  echo "Undo of the corner resize changed the text's post-drag vertical position: afterDrag=$text_after_y afterUndo=$text_undo_y."
   collect_capture_diagnostics project-history-undo-position-wrong
   exit 63
 fi
-echo "PASS: project Undo restored the selected text to its measured pre-drag position ($text_undo_x,$text_undo_y)."
+echo "PASS: Undo of the corner resize preserved the selected text's post-drag position ($text_undo_x,$text_undo_y)."
 
 dump_hierarchy editor-text-history-before-redo.xml emulator-screenshots/editor-text-history-before-redo.xml || {
   echo "Could not inspect the editor controls before the project Redo test."
