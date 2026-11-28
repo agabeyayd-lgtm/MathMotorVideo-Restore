@@ -491,9 +491,10 @@ class EmulatorScreenshotTest {
             "The MathMotor Video task disappeared from Android's app task list",
             activityManager.appTasks.any { it.taskInfo.id == editorTaskId }
         )
-        // This test creates only one recent app task; tapping the card's live
-        // preview (screen centre) reselects that exact editor task, not HOME.
-        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        // Resume the exact app task through Android's task manager. A fixed
+        // screen-centre tap is not reliable across launcher layouts and can hit
+        // the overview background instead of the live task card.
+        editorTask.moveToFront()
         checkpoint("return-from-recents")
         assertTrue(
             "The editor was not resumed after selecting its Android Recents task",
