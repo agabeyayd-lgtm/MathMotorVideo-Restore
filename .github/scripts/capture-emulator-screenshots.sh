@@ -3738,13 +3738,26 @@ if ! grep -Eq "PROJECT_HISTORY_APPLIED action=undo .*beforeTextChars=11 afterTex
   collect_capture_diagnostics project-history-text-before-typing-undo-wrong
   exit 65
 fi
-# The next Undo must remove both halves of CanvasSmoke, despite the one-second pause.
+# The previous direct-canvas drag and corner resize are separate, intentional
+# project edits. Undo the restored drag first, then undo the resize while
+# confirming that text content is unchanged. Only the following Undo should
+# remove the original 11-character typing session.
+timeout -k 2s 8s adb -s emulator-5554 logcat -c
+timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_undo_coords
+sleep 1
+timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s ProjectHistoryTest:I > emulator-screenshots/project-history-undo-resize-before-text.txt 2>&1 || true
+if ! grep -Eq "PROJECT_HISTORY_APPLIED action=undo .*beforeTextChars=11 afterTextChars=11" emulator-screenshots/project-history-undo-resize-before-text.txt; then
+  echo "Undoing the corner resize unexpectedly changed the text contents."
+  cat emulator-screenshots/project-history-undo-resize-before-text.txt || true
+  collect_capture_diagnostics project-history-resize-undo-wrong
+  exit 65
+fi
 timeout -k 2s 8s adb -s emulator-5554 logcat -c
 timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_undo_coords
 sleep 1
 timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s ProjectHistoryTest:I > emulator-screenshots/project-history-undo-whole-text.txt 2>&1 || true
 if ! grep -Eq "PROJECT_HISTORY_APPLIED action=undo .*beforeTextChars=11 afterTextChars=0" emulator-screenshots/project-history-undo-whole-text.txt; then
-  echo "One Undo did not remove the entire CanvasSmoke text session; typing may have split across pause."
+  echo "One Undo did not remove the entire CanvasSmoke text session after its separate transform edits."
   cat emulator-screenshots/project-history-undo-whole-text.txt || true
   collect_capture_diagnostics project-history-text-was-split
   exit 65
@@ -3756,7 +3769,8 @@ if ! grep -Fq "TEXT_CONTROLS_RESTORED modelChars=0 inputChars=0" emulator-screen
   exit 65
 fi
 echo "PASS: one Undo removed all 11 characters across a one-second typing pause and restored an empty editor input."
-# One Redo must restore the complete sentence in a single step.
+# One Redo restores the text session; the next Redo restores its separate
+# corner resize; the final Redo restores the independent canvas drag.
 timeout -k 2s 8s adb -s emulator-5554 logcat -c
 timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_redo_coords
 sleep 1
@@ -3773,7 +3787,16 @@ if ! grep -Fq "TEXT_CONTROLS_RESTORED modelChars=11 inputChars=11" emulator-scre
   collect_capture_diagnostics project-history-text-input-redo-not-restored
   exit 65
 fi
-# The second Redo restores the separate canvas-drag action.
+timeout -k 2s 8s adb -s emulator-5554 logcat -c
+timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_redo_coords
+sleep 1
+timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s ProjectHistoryTest:I > emulator-screenshots/project-history-redo-resize-after-text.txt 2>&1 || true
+if ! grep -Eq "PROJECT_HISTORY_APPLIED action=redo .*beforeTextChars=11 afterTextChars=11" emulator-screenshots/project-history-redo-resize-after-text.txt; then
+  echo "Redoing the corner resize unexpectedly changed the text contents."
+  cat emulator-screenshots/project-history-redo-resize-after-text.txt || true
+  collect_capture_diagnostics project-history-resize-redo-wrong
+  exit 65
+fi
 timeout -k 2s 8s adb -s emulator-5554 logcat -c
 timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_redo_coords
 sleep 1
