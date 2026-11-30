@@ -1876,19 +1876,8 @@ class VideoEditorActivity : Activity() {
             setPadding(dp(10), 0, dp(6), 0)
             contentDescription = "Oynatma zamanı ve toplam video süresi"
         }
-        // Keep the live time readout on its own row. The ruler below is reserved
-        // exclusively for time ticks, never playback actions or fit/undo controls.
-        val timelineTimeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(4), 0)
-            addView(timelinePlayheadLabel, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(26)
-            ))
-        }
-        root.addView(timelineTimeRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(26)
-        ))
+        // The live playback time belongs in the timeline ruler's left header gutter,
+        // not in a separate row that pushes the timeline away from the preview.
         playbackLeft = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3171,14 +3160,11 @@ class VideoEditorActivity : Activity() {
     private fun applyPreviewStageSizing() {
         if (!::previewFrame.isInitialized) return
         val params = previewFrame.layoutParams as? LinearLayout.LayoutParams ?: return
-        val fixed = keyboardLayoutActive || activeEditorPanel != null
+        val fixed = keyboardLayoutActive
         if (fixed) {
-            // The dark work stage is allowed to collapse to the project's
-            // measured canvas height while a detail sheet is open. Keeping the
-            // old outer-stage height here wastes the exact vertical space needed
-            // by the timeline and detail controls, pushing the timeline downward.
-            // The inner project canvas remains pixel-identical; only its empty
-            // surrounding stage margin is removed.
+            // Only keyboard entry preserves the measured project canvas height.
+            // Detail panels share the remaining workspace with the transport row
+            // and timeline, so the preview stage must stay flexible in that mode.
             val fixedStageHeight = referencePreviewCanvasHeight
                 .takeIf { it > 0 }
                 ?: referencePreviewStageHeightPx.takeIf { it > 0 }
@@ -3560,7 +3546,7 @@ class VideoEditorActivity : Activity() {
         // surrounding work stage may reflow, but the editable/exportable canvas may not.
         val preserveProjectCanvas = !captureReferenceCanvas &&
             !previewFocusMode &&
-            (keyboardLayoutActive || activeEditorPanel != null) &&
+            keyboardLayoutActive &&
             referencePreviewCanvasWidth > 0 &&
             referencePreviewCanvasHeight > 0
         val canvasWidth = if (preserveProjectCanvas) {
@@ -3691,8 +3677,9 @@ class VideoEditorActivity : Activity() {
                 0,
                 LinearLayout.LayoutParams(dp(38), dp(36))
             )
-            // The time readout remains on its dedicated row; the ruler header
-            // stays an empty alignment gutter in both normal and focus modes.
+            // Restore the time readout to the current ruler row after leaving
+            // fullscreen; the ruler may have been rebuilt while focus mode was active.
+            attachTimelinePlayheadLabelToRulerHeader()
             centeredPlaybackRow.addView(
                 timelinePlayButton,
                 FrameLayout.LayoutParams(dp(46), dp(38), Gravity.CENTER)
@@ -3923,10 +3910,12 @@ class VideoEditorActivity : Activity() {
         activeEditorPanel = name
         applyPreviewStageSizing()
         setTimelinePanelMode(panelOpen = true)
-        // Detail controls replace the global dock while the project preview
-        // stays fixed. Recover vertical room from the playback row and dock,
-        // not from the preview canvas.
-        if (::centeredPlaybackRow.isInitialized) centeredPlaybackRow.visibility = View.GONE
+        // Detail controls may replace the global dock, but the playback row
+        // remains pinned above the timeline. Only the software keyboard hides it.
+        if (::centeredPlaybackRow.isInitialized) {
+            centeredPlaybackRow.visibility =
+                if (keyboardLayoutActive) View.GONE else View.VISIBLE
+        }
         if (::editorDockScroll.isInitialized) editorDockScroll.visibility = View.GONE
         if (::editorPanelReturnButton.isInitialized) {
             // Every contextual panel needs a visible, reachable way back to
@@ -4323,7 +4312,10 @@ class VideoEditorActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(2), 0, dp(2), 0)
+                    contentDescription = "Zaman çizelgesi cetvel satırı"
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 }
+                attachTimelinePlayheadLabelToRulerHeader()
                 // The ruler keeps its time readout adjacent to the zero-time
                 // spacer; only media/action headers move ahead of that spacer.
                 row.addView(
@@ -6832,6 +6824,29 @@ class VideoEditorActivity : Activity() {
         updateTimelinePlayheadLine()
         updatePreviewTextOverlay()
         schedulePausedTimelineSyncSample()
+    }
+
+    /**
+     * The ruler row is rebuilt during edits and zoom changes. Re-parent the same
+     * time label into its latest left header without creating another timeline row.
+     * Fullscreen preview owns the label temporarily and restores it on exit.
+     */
+    private fun attachTimelinePlayheadLabelToRulerHeader() {
+        if (!::timelinePlayheadLabel.isInitialized ||
+            !::timelineRulerHeader.isInitialized ||
+            previewFocusMode
+        ) return
+
+        val currentParent = timelinePlayheadLabel.parent as? ViewGroup
+        if (currentParent === timelineRulerHeader) return
+        currentParent?.removeView(timelinePlayheadLabel)
+        timelineRulerHeader.addView(
+            timelinePlayheadLabel,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
     }
 
     private fun updateTimelinePlayButtonState() {
