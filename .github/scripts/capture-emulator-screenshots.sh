@@ -2015,6 +2015,11 @@ dump_hierarchy editor-filter-panel-before-brightness.xml emulator-screenshots/ed
 # that panel (not the timeline) before querying the accessibility tree.
 timeout -k 2s 8s adb -s emulator-5554 shell input swipe 530 1740 530 1430 550
 sleep 1
+# The first scroll can leave the brightness SeekBar clipped by a few pixels
+# on the 1080x1920 API 35 viewport. Continue scrolling inside the same panel
+# until the slider is fully inside the visible bounds.
+timeout -k 2s 8s adb -s emulator-5554 shell input swipe 530 1740 530 1450 450
+sleep 1
 dump_hierarchy editor-filter-panel-scrolled-to-brightness.xml emulator-screenshots/editor-filter-panel-scrolled-to-brightness.xml || { collect_capture_diagnostics project-history-filter-scroll-hierarchy-missing; exit 97; }
 echo "Step 8b-FilterSlider: verify brightness gesture Undo/Redo restores actual slider progress"
 brightness_bounds="$(find_content_description_bounds emulator-screenshots/editor-filter-panel-scrolled-to-brightness.xml "Parlaklık filtresi" || true)"
@@ -3450,6 +3455,70 @@ if [ "$text_drag_dx" -lt -6 ] || [ "$text_drag_dx" -gt 6 ] || [ "$text_drag_dy" 
 fi
 echo "PASS: vertical in-canvas text drag moved the rendered selection frame from ($text_before_x,$text_before_y) to ($text_after_x,$text_after_y) without shifting it beyond the canvas edges."
 
+# Verify that the selected text exposes real one-finger corner resize handles.
+# The existing two-finger pinch path is not sufficient on a phone when users
+# expect to grab a visible corner and resize the text directly.
+if ! dump_hierarchy editor-text-resize-before.xml emulator-screenshots/editor-text-resize-before.xml; then
+  collect_capture_diagnostics text-canvas-resize-before-hierarchy-missing
+  exit 66
+fi
+text_resize_start="$(python3 - emulator-screenshots/editor-text-resize-before.xml <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for node in root.iter("node"):
+    if node.attrib.get("content-desc") != "Yazıyı sağ alt köşeden boyutlandır":
+        continue
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+    if match:
+        x1, y1, x2, y2 = map(int, match.groups())
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        raise SystemExit(0)
+raise SystemExit("The selected text layer did not expose its bottom-right resize handle.")
+PY
+)" || {
+  echo "Could not locate the text layer's bottom-right resize handle."
+  collect_capture_diagnostics text-canvas-resize-handle-missing
+  exit 66
+}
+read -r text_resize_x text_resize_y <<< "$text_resize_start"
+timeout -k 2s 8s adb -s emulator-5554 logcat -c
+timeout -k 2s 8s adb -s emulator-5554 shell input swipe "$text_resize_x" "$text_resize_y" "$((text_resize_x + 30))" "$((text_resize_y + 30))" 500
+sleep 1
+if ! dump_hierarchy editor-text-resize-after.xml emulator-screenshots/editor-text-resize-after.xml; then
+  collect_capture_diagnostics text-canvas-resize-after-hierarchy-missing
+  exit 66
+fi
+python3 - emulator-screenshots/editor-text-resize-before.xml emulator-screenshots/editor-text-resize-after.xml <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+def bounds(path, label):
+    root = ET.parse(path).getroot()
+    for node in root.iter("node"):
+        if node.attrib.get("content-desc") == label:
+            match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+            if match:
+                return tuple(map(int, match.groups()))
+    raise SystemExit(f"Missing selection frame in {path}")
+before = bounds(sys.argv[1], "Seçili metin katmanı sınırı")
+after = bounds(sys.argv[2], "Seçili metin katmanı sınırı")
+before_size = (before[2] - before[0]) * (before[3] - before[1])
+after_size = (after[2] - after[0]) * (after[3] - after[1])
+if after_size <= before_size + 20:
+    raise SystemExit(f"Corner drag did not enlarge the rendered text selection frame: before={before}, after={after}")
+print(f"PASS: corner resize enlarged the selected text frame from {before} to {after}.")
+PY
+timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s PreviewCanvasTest:I > emulator-screenshots/editor-text-resize-logcat.txt 2>&1 || true
+if ! grep -Eq "TEXT_CANVAS_RESIZE sizeSp=(2[5-9]|[3-9][0-9])" emulator-screenshots/editor-text-resize-logcat.txt; then
+  echo "The corner handle did not commit a larger text size."
+  collect_capture_diagnostics text-canvas-resize-size-not-increased
+  exit 66
+fi
+echo "PASS: one-finger corner resize increased the actual text layer size."
+
+
 # Verify the visible top-bar Bitti ✓ action while the composer owns the
 # keyboard. It must confirm text and return to the text-tools strip.
 if ! dump_hierarchy editor-text-before-checkmark.xml emulator-screenshots/editor-text-before-checkmark.xml; then
@@ -3595,12 +3664,12 @@ text_undo_bounds="$(detect_text_selection_bounds emulator-screenshots/editor-tex
   exit 63
 }
 read -r _ _ _ _ text_undo_x text_undo_y <<< "$text_undo_bounds"
-if [ "$((text_undo_y - text_before_y))" -lt -8 ] || [ "$((text_undo_y - text_before_y))" -gt 8 ]; then
-  echo "Undo did not restore the text's pre-drag vertical position: before=$text_before_y afterUndo=$text_undo_y."
+if [ "$((text_undo_y - text_after_y))" -lt -8 ] || [ "$((text_undo_y - text_after_y))" -gt 8 ]; then
+  echo "Undo of the corner resize changed the text's post-drag vertical position: afterDrag=$text_after_y afterUndo=$text_undo_y."
   collect_capture_diagnostics project-history-undo-position-wrong
   exit 63
 fi
-echo "PASS: project Undo restored the selected text to its measured pre-drag position ($text_undo_x,$text_undo_y)."
+echo "PASS: Undo of the corner resize preserved the selected text's post-drag position ($text_undo_x,$text_undo_y)."
 
 dump_hierarchy editor-text-history-before-redo.xml emulator-screenshots/editor-text-history-before-redo.xml || {
   echo "Could not inspect the editor controls before the project Redo test."
@@ -3669,13 +3738,26 @@ if ! grep -Eq "PROJECT_HISTORY_APPLIED action=undo .*beforeTextChars=11 afterTex
   collect_capture_diagnostics project-history-text-before-typing-undo-wrong
   exit 65
 fi
-# The next Undo must remove both halves of CanvasSmoke, despite the one-second pause.
+# The previous direct-canvas drag and corner resize are separate, intentional
+# project edits. Undo the restored drag first, then undo the resize while
+# confirming that text content is unchanged. Only the following Undo should
+# remove the original 11-character typing session.
+timeout -k 2s 8s adb -s emulator-5554 logcat -c
+timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_undo_coords
+sleep 1
+timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s ProjectHistoryTest:I > emulator-screenshots/project-history-undo-resize-before-text.txt 2>&1 || true
+if ! grep -Eq "PROJECT_HISTORY_APPLIED action=undo .*beforeTextChars=11 afterTextChars=11" emulator-screenshots/project-history-undo-resize-before-text.txt; then
+  echo "Undoing the corner resize unexpectedly changed the text contents."
+  cat emulator-screenshots/project-history-undo-resize-before-text.txt || true
+  collect_capture_diagnostics project-history-resize-undo-wrong
+  exit 65
+fi
 timeout -k 2s 8s adb -s emulator-5554 logcat -c
 timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_undo_coords
 sleep 1
 timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s ProjectHistoryTest:I > emulator-screenshots/project-history-undo-whole-text.txt 2>&1 || true
 if ! grep -Eq "PROJECT_HISTORY_APPLIED action=undo .*beforeTextChars=11 afterTextChars=0" emulator-screenshots/project-history-undo-whole-text.txt; then
-  echo "One Undo did not remove the entire CanvasSmoke text session; typing may have split across pause."
+  echo "One Undo did not remove the entire CanvasSmoke text session after its separate transform edits."
   cat emulator-screenshots/project-history-undo-whole-text.txt || true
   collect_capture_diagnostics project-history-text-was-split
   exit 65
@@ -3687,7 +3769,8 @@ if ! grep -Fq "TEXT_CONTROLS_RESTORED modelChars=0 inputChars=0" emulator-screen
   exit 65
 fi
 echo "PASS: one Undo removed all 11 characters across a one-second typing pause and restored an empty editor input."
-# One Redo must restore the complete sentence in a single step.
+# One Redo restores the text session; the next Redo restores its separate
+# corner resize; the final Redo restores the independent canvas drag.
 timeout -k 2s 8s adb -s emulator-5554 logcat -c
 timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_redo_coords
 sleep 1
@@ -3704,7 +3787,16 @@ if ! grep -Fq "TEXT_CONTROLS_RESTORED modelChars=11 inputChars=11" emulator-scre
   collect_capture_diagnostics project-history-text-input-redo-not-restored
   exit 65
 fi
-# The second Redo restores the separate canvas-drag action.
+timeout -k 2s 8s adb -s emulator-5554 logcat -c
+timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_redo_coords
+sleep 1
+timeout -k 2s 8s adb -s emulator-5554 logcat -d -v threadtime -s ProjectHistoryTest:I > emulator-screenshots/project-history-redo-resize-after-text.txt 2>&1 || true
+if ! grep -Eq "PROJECT_HISTORY_APPLIED action=redo .*beforeTextChars=11 afterTextChars=11" emulator-screenshots/project-history-redo-resize-after-text.txt; then
+  echo "Redoing the corner resize unexpectedly changed the text contents."
+  cat emulator-screenshots/project-history-redo-resize-after-text.txt || true
+  collect_capture_diagnostics project-history-resize-redo-wrong
+  exit 65
+fi
 timeout -k 2s 8s adb -s emulator-5554 logcat -c
 timeout -k 2s 8s adb -s emulator-5554 shell input tap $history_redo_coords
 sleep 1
