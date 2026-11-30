@@ -21,3 +21,5 @@ Signed editor update 8.40 / versionCode 407. Publish the signed installable APK 
 Signed editor update 8.41 / versionCode 408. Publish the signed installable APK after PR #44 merged with all three exact-head checks green; includes corrected proportional thumbnail-cell geometry and timeline gesture diagnostics.
 
 Signed editor update 8.42 / versionCode 409. Publish the signed installable APK from main commit 2a95456 after unit/build/emulator checks passed and non-publishing signing-continuity verification confirmed the 409 candidate certificate exactly matches published versionCode 408. Preserve the existing signing secrets and in-app updater.
+
+Signed editor update 8.43 / versionCode 410. Publish the signed installable APK after PR #50 passed exact-head Android build, unit-test, and emulator checks; includes direct text-canvas corner resizing and editor navigation fixes. Preserve the existing signing secrets and in-app updater.
