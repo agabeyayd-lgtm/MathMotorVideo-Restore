@@ -61,6 +61,30 @@ class EmulatorScreenshotTest {
             "Text layer panel did not appear in the emulator",
             device.wait(Until.hasObject(By.text("METİN KATMANLARI")), 8_000)
         )
+
+        // A detail panel must not remove the playback row. The play/pause
+        // button and current/total time stay visible without the software keyboard.
+        val playbackControl = device.findObject(
+            By.desc("Önizlemeyi oynat veya duraklat")
+        )
+        assertTrue(
+            "The playback control disappeared while the text panel was open",
+            playbackControl != null && playbackControl.visibleBounds.height() > 0
+        )
+        val playbackTime = device.findObject(
+            By.desc("Oynatma zamanı ve toplam video süresi")
+        )
+        assertTrue(
+            "The playback time was not visible in the timeline ruler",
+            playbackTime != null && playbackTime.visibleBounds.height() > 0
+        )
+        val rulerHeader = device.findObject(By.desc("Zaman çizelgesi cetvel satırı"))
+        assertTrue(
+            "The playback time was not attached to the visible ruler row",
+            rulerHeader != null && playbackTime != null &&
+                playbackTime.visibleBounds.top >= rulerHeader.visibleBounds.top &&
+                playbackTime.visibleBounds.bottom <= rulerHeader.visibleBounds.bottom
+        )
         takeScreenshot(device, "editor-text-panel.png")
     }
 
