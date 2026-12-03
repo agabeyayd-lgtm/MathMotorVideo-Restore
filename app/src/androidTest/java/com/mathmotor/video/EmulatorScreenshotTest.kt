@@ -47,7 +47,7 @@ class EmulatorScreenshotTest {
 
         assertTrue(
             "Editor screen did not appear in the emulator",
-            device.wait(Until.hasObject(By.text("Düzenle")), 15_000)
+            device.wait(Until.hasObject(By.clazz("android.widget.Button").textContains("Düzenle")), 15_000)
         )
         device.waitForIdle()
         takeScreenshot(device, "editor-clip-panel.png")
